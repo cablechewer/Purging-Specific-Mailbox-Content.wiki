@@ -3,21 +3,34 @@ I have had several questions about the best way to clean up large numbers of mes
 I have seen people try to use new-compliancesearchaction to remove more than 10 messages, but there is a catch.  New-compliancesearchaction relies upon a Content Search to locate the items.  Content Searches check all folders, including the subfolders of Recoverable Items.  If your first 10 items were moved to recoverable items, then the second and subsequent attempts will probably find those items again and try to delete them again.  The problem is that if you have any holds on the mailbox the delete from recoverable Items will fail.
 
 Here is an example:
+
 •	John sends an inappropriate email to the whole company.  We'll use a subject of "subject X".  After this discussion threads that include "subject X" in the subject line start, and a Reply All storm asking people not to Reply All starts.  In the end no user in the company has less than a dozen messages where the Subject field contains "Subject X", and some have hundreds of these messages.
+
 •	A member of the IT staff is tasked with deleting all of the messages, and the known branches of the thread.  All known braches have a subject that contains "subject X"
+
 •	They create a Content Search called "Cleanup Subject X messages - attempt 1"
+
 •	They create a second Content Search called "Cleanup Subject X messages - monitor test user Sally"
+
 •	They check Sally's mailbox with the content search and see 14 messages that match their criteria
+
 •	They then use new-compliancesearchaction "Cleanup Subject X messages - attempt 1" -purge -purgetype harddelete
-•	Once the action completes they rerun  "Cleanup Subject X messages - monitor test user Sally" and it still shows 14 messages.  .  The search cannot exclude the Recoverable Items subfolders, so it is still finding deleted messages.  The deleted messages are stored in the mailbox at least in part due to the next point.
+
+•	Once the action completes they rerun  "Cleanup Subject X messages - monitor test user Sally" and it still shows 14 messages.  The search cannot exclude the Recoverable Items subfolders, so it is still finding deleted messages.  The deleted messages are stored in the mailbox at least in part due to the next point.
+
 •	A check of Sally's mailbox indicates a Retention Hold is applied for 7 years, and there is a Litigation Hold of unlimited duration (you can see which holds are active with get-mailbox sally | fl lit*,inpl*)
+
 •	Sally reports she still has 4/14 messages visible in her inbox.
+
 •	The IT staff run new-compliancesearchaction "Cleanup Subject X messages - attempt 1" -purge -purgetype harddelete again
+
 •	Sally still sees the same 4/14 messages in her inbox.
+
 •	An investigation of the Purges and DiscoveryHolds folders finds the other 10 messages.  What is happening here is that those 10 messages are being found by the search, and they are put at the top of the list of items to delete.  Therefore, every time the IT staff try to run the Purge action they are trying to purge messages that are already deleted.
 
 
 How do we get around this?
+
 There are a couple ways. 
  
 1.	Search-mailbox.  This command runs against a single mailbox from Exchange Online PowerShell.  It can delete up to 10,000 messages from a mailbox for each execution, more than enough to meet the current need.  The down side is that this command has been deprecated for years.  If it breaks or fails Support can try to help, but the command hasn't been supported for a long time.  At some point it will be removed from the product, but it hangs around because it doesn't have a direct replacement yet.  Note that Only using Search-Mailbox will leave the content discoverable in the mailbox, but it will not be accessible with the tools users typically have.
@@ -27,11 +40,16 @@ There are a couple ways.
 3.	Follow https://docs.microsoft.com/en-us/microsoft-365/compliance/delete-items-in-the-recoverable-items-folder-of-mailboxes-on-hold?view=o365-worldwide precisely.  If you miss any steps you might purge items you don't expect or nothing will happen.
 
 Of these option 3 is what I recommend most often, but I typically recommend IT staff add an extra layer of safety to it.  That extra layer is to create a hold that applies to everything except the items you are trying to delete.  That way if you make any mistakes you don't have to worry about content getting purged when you didn't intend it.  In the example provided above I know the subject of the message and the date range of the mail storm.  However, I want to hold anything that does not involve that particular subject, and is not part of the actual mail storm.  So my criteria for anything I want to prevent deletion of is:
+
 •	Anything sent before Jan 3rd, 2022
+
 •	Messages sent between Jan 3 and Jan 10 that DO NOT have "subject X" in the subject property
 
+
 New-RetentionCompliancePolicy "cpAllBut Subject X"  -Enabled $false -ExchangeLocation all 
+
 New-RetentionComplianceRule "cpallbut subject x rule" -RetentionDuration 10000 -RetentionComplianceAction "Keep" -Policy 4f30049b-43be-4a70-8b85-d6f417a2b4bd -ContentMatchQuery '(sent=2022-01-03..2022-01-07) AND (-subject:"subject x") OR (sent<2022-01-03)'
+
 Set-RetentionCompliancePolicy "cpAllBut Subject X" -enabled $true
 
 You might get an error that the policy did not distribute correctly when you run the New-RetentionComplianceRule cmdlet, but in my tests the policy appears to work when I enable it.
